@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  linux-build-and-test:
+    name: Linux (${{ matrix.compiler }}) + Sanitizers
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [gcc, clang]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang
+
+      - name: Configure CMake
+        env:
+          CC: ${{ matrix.compiler }}
+        run: cmake -S . -B build -G Ninja -DPROTO_ENABLE_SANITIZERS=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Run Unity unit tests
+        run: ctest --test-dir build --output-on-failure
+
+  windows-build-and-test:
+    name: Windows (MSVC)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build
+
+      - name: Build
+        run: cmake --build build --config Debug
+
+      - name: Run Unity unit tests
+        run: ctest --test-dir build -C Debug --output-on-failure
+
+  static-analysis-and-tools:
+    name: Static Analysis (cppcheck) & Python Vector Tool
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install cppcheck
+        run: sudo apt-get update && sudo apt-get install -y cppcheck
+
+      - name: Run cppcheck
+        run: >
+          cppcheck
+          --std=c99
+          --enable=warning,style,performance,portability
+          --inline-suppr
+          --error-exitcode=1
+          -I include
+          src/
+
+      - name: Verify Python reference tool
+        run: python3 tools/frame_tool.py self-test
